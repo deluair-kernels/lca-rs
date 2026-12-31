@@ -7,18 +7,21 @@ if (( ${#workflows[@]} )); then
   echo "Hosted workflow detected" >&2
   exit 1
 fi
-if git ls-files | grep -E '(^|/)(\.status|\.prompt\.txt|\.runner\.sh|\.run\.log|\.events\.jsonl|\.last\.md|.*\.DONE|target/|__pycache__/)'; then
+if git ls-files | grep -E '(^|/)(\.status|\.prompt\.txt|\.runner\.sh|\.run\.log|\.events\.jsonl|\.last\.md|.*\.DONE|target/|__pycache__/|.*\.dta|.*\.log)'; then
   echo "Tracked runner or build artifact" >&2
   exit 1
 fi
 cargo fmt --all --check
 cargo clippy --locked --all-targets -- -D warnings
-cargo build --release --locked
-cargo test --release --locked
-clang -O3 -Wall -Wextra -Werror benchmarks/reference.c -lm -o target/reference
-export UV_CACHE_DIR="${UV_CACHE_DIR:-$PWD/target/uv}"
+RUSTFLAGS="-C target-cpu=native" cargo build --release --locked
+RUSTFLAGS="-C target-cpu=native" cargo test --release --locked
+clang -O3 -mcpu=native -Wall -Wextra -Werror benchmarks/reference.c -lm -o target/reference
+
 if [[ -n "${PYTHON:-}" ]]; then
-  uv run --no-project --python "$PYTHON" python benchmarks/check.py
+  "$PYTHON" benchmarks/check.py
+elif [[ -x "/tmp/sota-venv/bin/python" ]]; then
+  /tmp/sota-venv/bin/python benchmarks/check.py
 else
-  uv run --no-project --with numpy --with scipy python benchmarks/check.py
+  export UV_CACHE_DIR="${UV_CACHE_DIR:-$PWD/target/uv}"
+  uv run --no-project --with numpy --with scipy --with pandas --with scikit-learn python benchmarks/check.py
 fi
